@@ -53,5 +53,9 @@ def create_entry(entry_date: str, title: str, text: str) -> None:
 def get_entries() -> list[sqlite3.Row]:
     with get_database_connection() as connection:
         return connection.execute(
-            "SELECT id, date, title, text FROM entries ORDER BY date DESC, id DESC"
+            """
+            SELECT id, date, title, text
+            FROM entries
+            ORDER BY date(date) DESC, id DESC
+            """
         ).fetchall()
