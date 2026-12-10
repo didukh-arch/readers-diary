@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 
@@ -25,3 +26,32 @@ def init_database() -> None:
             )
             """
         )
+
+
+def create_entry(entry_date: str, title: str, text: str) -> None:
+    title = (title or "").strip()
+    text = (text or "").strip()
+    entry_date = (entry_date or "").strip()
+    if not title:
+        raise ValueError("Заголовок обов'язковий.")
+
+    try:
+        parsed_date = date.fromisoformat(entry_date)
+    except (TypeError, ValueError):
+        raise ValueError("Введіть коректну дату.")
+
+    if parsed_date > date.today():
+        raise ValueError("Дата запису не може бути в майбутньому.")
+
+    with get_database_connection() as connection:
+        connection.execute(
+            "INSERT INTO entries (date, title, text) VALUES (?, ?, ?)",
+            (entry_date, title, text),
+        )
+
+
+def get_entries() -> list[sqlite3.Row]:
+    with get_database_connection() as connection:
+        return connection.execute(
+            "SELECT id, date, title, text FROM entries ORDER BY date DESC, id DESC"
+        ).fetchall()

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Особистий щоденник</title>
+</head>
+<body>
+    <main>
+        <h1>Особистий щоденник</h1>
+
+        {% if error %}
+            <p role="alert">{{ error }}</p>
+        {% endif %}
+
+        <form method="post">
+            <div>
+                <label for="date">Дата</label>
+                <input
+                    type="date"
+                    id="date"
+                    name="date"
+                    value="{{ form.date }}"
+                    max="{{ today }}"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="title">Заголовок</label>
+                <input
+                    type="text"
+                    id="title"
+                    name="title"
+                    value="{{ form.title }}"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="text">Текст</label>
+                <textarea id="text" name="text">{{ form.text }}</textarea>
+            </div>
+
+            <button type="submit">Зберегти запис</button>
+        </form>
+
+        <section>
+            <h2>Записи</h2>
+            {% if entries %}
+                {% for entry in entries %}
+                    <article>
+                        <h3>{{ entry["title"] }}</h3>
+                        <time datetime="{{ entry["date"] }}">{{ entry["date"] }}</time>
+                        {% if entry["text"] %}
+                            <p>{{ entry["text"] }}</p>
+                        {% endif %}
+                    </article>
+                {% endfor %}
+            {% else %}
+                <p>Записів ще немає.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>
