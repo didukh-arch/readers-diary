@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Редагувати запис</title>
+</head>
+<body>
+    <main>
+        <h1>Редагувати запис</h1>
+
+        {% if error %}
+            <p role="alert">{{ error }}</p>
+        {% endif %}
+
+        <form method="post">
+            <div>
+                <label for="date">Дата</label>
+                <input
+                    type="date"
+                    id="date"
+                    name="date"
+                    value="{{ form.date }}"
+                    max="{{ today }}"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="title">Заголовок</label>
+                <input
+                    type="text"
+                    id="title"
+                    name="title"
+                    value="{{ form.title }}"
+                    required
+                >
+            </div>
+
+            <div>
+                <label for="text">Текст</label>
+                <textarea id="text" name="text">{{ form.text }}</textarea>
+            </div>
+
+            <button type="submit">Зберегти зміни</button>
+            <a href="{{ url_for('home') }}">Скасувати</a>
+        </form>
+    </main>
+</body>
+</html>

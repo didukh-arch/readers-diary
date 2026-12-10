@@ -55,6 +55,7 @@
                         {% if entry["text"] %}
                             <p>{{ entry["text"] }}</p>
                         {% endif %}
+                        <a href="{{ url_for('edit_entry', entry_id=entry['id']) }}">Редагувати</a>
                     </article>
                 {% endfor %}
             {% else %}

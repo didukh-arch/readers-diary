@@ -59,3 +59,43 @@ def get_entries() -> list[sqlite3.Row]:
             ORDER BY date(date) DESC, id DESC
             """
         ).fetchall()
+
+
+def get_entry(entry_id: int) -> sqlite3.Row | None:
+    with get_database_connection() as connection:
+        return connection.execute(
+            "SELECT id, date, title, text FROM entries WHERE id = ?",
+            (entry_id,),
+        ).fetchone()
+
+
+def update_entry(
+    entry_id: int,
+    entry_date: str,
+    title: str,
+    text: str,
+) -> None:
+    title = (title or "").strip()
+    text = (text or "").strip()
+    entry_date = (entry_date or "").strip()
+
+    if not title:
+        raise ValueError("Заголовок обов'язковий.")
+
+    try:
+        parsed_date = date.fromisoformat(entry_date)
+    except (TypeError, ValueError):
+        raise ValueError("Введіть коректну дату.")
+
+    if parsed_date > date.today():
+        raise ValueError("Дата запису не може бути в майбутньому.")
+
+    with get_database_connection() as connection:
+        connection.execute(
+            """
+            UPDATE entries
+            SET date = ?, title = ?, text = ?
+            WHERE id = ?
+            """,
+            (entry_date, title, text, entry_id),
+        )
