@@ -56,6 +56,13 @@
                             <p>{{ entry["text"] }}</p>
                         {% endif %}
                         <a href="{{ url_for('edit_entry', entry_id=entry['id']) }}">Редагувати</a>
+                        <form
+                            method="post"
+                            action="{{ url_for('delete_entry_route', entry_id=entry['id']) }}"
+                            onsubmit="return confirm('Видалити цей запис?');"
+                        >
+                            <button type="submit">Видалити</button>
+                        </form>
                     </article>
                 {% endfor %}
             {% else %}

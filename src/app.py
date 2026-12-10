@@ -5,6 +5,7 @@ from flask import abort, Flask, redirect, render_template, request, url_for
 try:
     from .database import (
         create_entry,
+        delete_entry,
         get_entries,
         get_entry,
         init_database,
@@ -13,6 +14,7 @@ try:
 except ImportError:
     from database import (
         create_entry,
+        delete_entry,
         get_entries,
         get_entry,
         init_database,
@@ -102,6 +104,16 @@ def edit_entry(entry_id):
         error=error,
         today=date.today().isoformat(),
     )
+
+
+@app.route("/entries/<int:entry_id>/delete", methods=["POST"])
+def delete_entry_route(entry_id):
+    entry = get_entry(entry_id)
+    if entry is None:
+        abort(404)
+
+    delete_entry(entry_id)
+    return redirect(url_for("home"))
 
 if __name__ == "__main__":
     app.run(debug=True)

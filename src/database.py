@@ -99,3 +99,11 @@ def update_entry(
             """,
             (entry_date, title, text, entry_id),
         )
+
+
+def delete_entry(entry_id: int) -> None:
+    with get_database_connection() as connection:
+        connection.execute(
+            "DELETE FROM entries WHERE id = ?",
+            (entry_id,),
+        )
