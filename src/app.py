@@ -12,6 +12,7 @@ try:
         get_entry,
         init_database,
         update_entry,
+        validate_entry,
     )
 except ImportError:
     from database import (
@@ -21,6 +22,7 @@ except ImportError:
         get_entry,
         init_database,
         update_entry,
+        validate_entry,
     )
 
 app = Flask(__name__)
@@ -42,27 +44,20 @@ def home():
         title = request.form.get("title", "").strip()
         text = request.form.get("text", "").strip()
 
-        if not title:
-            error = "Заголовок обов'язковий."
+        is_valid, validation_error = validate_entry(title, entry_date)
+        if not is_valid:
+            error = validation_error
         else:
             try:
-                parsed_date = date.fromisoformat(entry_date)
-            except ValueError:
-                error = "Введіть коректну дату."
+                create_entry(entry_date, title, text)
+            except ValueError as validation_error:
+                error = str(validation_error)
+            except sqlite3.Error:
+                app.logger.exception("Database error while creating an entry")
+                error = "Не вдалося зберегти запис через помилку бази даних. Спробуйте пізніше."
+                database_error = True
             else:
-                if parsed_date > date.today():
-                    error = "Дата запису не може бути в майбутньому."
-                else:
-                    try:
-                        create_entry(entry_date, title, text)
-                    except ValueError as validation_error:
-                        error = str(validation_error)
-                    except sqlite3.Error:
-                        app.logger.exception("Database error while creating an entry")
-                        error = "Не вдалося зберегти запис через помилку бази даних. Спробуйте пізніше."
-                        database_error = True
-                    else:
-                        return redirect(url_for("home"))
+                return redirect(url_for("home"))
 
     try:
         entries = get_entries()

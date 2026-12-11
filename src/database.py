@@ -7,6 +7,28 @@ DATABASE_DIRECTORY = Path(__file__).resolve().parent / "data"
 DATABASE_PATH = DATABASE_DIRECTORY / "diary.db"
 
 
+def validate_entry(title: str, entry_date: str) -> tuple[bool, str | None]:
+    title = (title or "").strip()
+    entry_date = (entry_date or "").strip()
+
+    if not title:
+        return False, "Заголовок обов'язковий."
+
+    try:
+        parsed_date = date.fromisoformat(entry_date)
+    except (TypeError, ValueError):
+        return False, "Введіть коректну дату."
+
+    if parsed_date > date.today():
+        return False, "Дата запису не може бути в майбутньому."
+
+    return True, None
+
+
+def sort_entries_by_date(entries: list[sqlite3.Row]) -> list[sqlite3.Row]:
+    return sorted(entries, key=lambda entry: entry["date"], reverse=True)
+
+
 def get_database_connection() -> sqlite3.Connection:
     DATABASE_DIRECTORY.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DATABASE_PATH)
@@ -32,16 +54,9 @@ def create_entry(entry_date: str, title: str, text: str) -> None:
     title = (title or "").strip()
     text = (text or "").strip()
     entry_date = (entry_date or "").strip()
-    if not title:
-        raise ValueError("Заголовок обов'язковий.")
-
-    try:
-        parsed_date = date.fromisoformat(entry_date)
-    except (TypeError, ValueError):
-        raise ValueError("Введіть коректну дату.")
-
-    if parsed_date > date.today():
-        raise ValueError("Дата запису не може бути в майбутньому.")
+    is_valid, error = validate_entry(title, entry_date)
+    if not is_valid:
+        raise ValueError(error)
 
     with get_database_connection() as connection:
         connection.execute(
@@ -52,13 +67,14 @@ def create_entry(entry_date: str, title: str, text: str) -> None:
 
 def get_entries() -> list[sqlite3.Row]:
     with get_database_connection() as connection:
-        return connection.execute(
+        entries = connection.execute(
             """
             SELECT id, date, title, text
             FROM entries
-            ORDER BY date(date) DESC, id DESC
+            ORDER BY id DESC
             """
         ).fetchall()
+    return sort_entries_by_date(entries)
 
 
 def get_entry(entry_id: int) -> sqlite3.Row | None:
@@ -78,17 +94,9 @@ def update_entry(
     title = (title or "").strip()
     text = (text or "").strip()
     entry_date = (entry_date or "").strip()
-
-    if not title:
-        raise ValueError("Заголовок обов'язковий.")
-
-    try:
-        parsed_date = date.fromisoformat(entry_date)
-    except (TypeError, ValueError):
-        raise ValueError("Введіть коректну дату.")
-
-    if parsed_date > date.today():
-        raise ValueError("Дата запису не може бути в майбутньому.")
+    is_valid, error = validate_entry(title, entry_date)
+    if not is_valid:
+        raise ValueError(error)
 
     with get_database_connection() as connection:
         connection.execute(
