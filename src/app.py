@@ -1,3 +1,5 @@
+import os
+import sqlite3
 from datetime import date
 
 from flask import abort, Flask, redirect, render_template, request, url_for
@@ -10,6 +12,7 @@ try:
         get_entry,
         init_database,
         update_entry,
+        validate_entry,
     )
 except ImportError:
     from database import (
@@ -19,59 +22,75 @@ except ImportError:
         get_entry,
         init_database,
         update_entry,
+        validate_entry,
     )
 
 app = Flask(__name__)
 init_database()
 
 
+@app.errorhandler(404)
+def page_not_found(_error):
+    return "Сторінку або запис не знайдено.", 404
+
+
 @app.route("/", methods=["GET", "POST"])
 def home():
     error = None
+    database_error = False
 
     if request.method == "POST":
         entry_date = request.form.get("date", "").strip()
         title = request.form.get("title", "").strip()
         text = request.form.get("text", "").strip()
 
-        if not title:
-            error = "Заголовок обов'язковий."
+        is_valid, validation_error = validate_entry(title, entry_date)
+        if not is_valid:
+            error = validation_error
         else:
             try:
-                parsed_date = date.fromisoformat(entry_date)
-            except ValueError:
-                error = "Введіть коректну дату."
+                create_entry(entry_date, title, text)
+            except ValueError as validation_error:
+                error = str(validation_error)
+            except sqlite3.Error:
+                app.logger.exception("Database error while creating an entry")
+                error = "Не вдалося зберегти запис через помилку бази даних. Спробуйте пізніше."
+                database_error = True
             else:
-                if parsed_date > date.today():
-                    error = "Дата запису не може бути в майбутньому."
-                else:
-                    try:
-                        create_entry(entry_date, title, text)
-                    except ValueError as validation_error:
-                        error = str(validation_error)
-                    else:
-                        return redirect(url_for("home"))
+                return redirect(url_for("home"))
+
+    try:
+        entries = get_entries()
+    except sqlite3.Error:
+        app.logger.exception("Database error while loading entries")
+        return "Не вдалося завантажити записи через помилку бази даних. Спробуйте пізніше.", 503
 
     return render_template(
         "entries.html",
-        entries=get_entries(),
+        entries=entries,
         error=error,
         form={
-            "date": request.form.get("date", "") if request.method == "POST" else "",
-            "title": request.form.get("title", "") if request.method == "POST" else "",
-            "text": request.form.get("text", "") if request.method == "POST" else "",
+            "date": request.form.get("date", ""),
+            "title": request.form.get("title", ""),
+            "text": request.form.get("text", ""),
         },
         today=date.today().isoformat(),
-    )
+    ), 503 if database_error else 200
 
 
 @app.route("/entries/<int:entry_id>/edit", methods=["GET", "POST"])
 def edit_entry(entry_id):
-    entry = get_entry(entry_id)
+    try:
+        entry = get_entry(entry_id)
+    except sqlite3.Error:
+        app.logger.exception("Database error while loading an entry for editing")
+        return "Не вдалося завантажити запис через помилку бази даних. Спробуйте пізніше.", 503
+
     if entry is None:
         abort(404)
 
     error = None
+    database_error = False
     form = {
         "date": entry["date"],
         "title": entry["title"],
@@ -94,6 +113,10 @@ def edit_entry(entry_id):
             )
         except ValueError as validation_error:
             error = str(validation_error)
+        except sqlite3.Error:
+            app.logger.exception("Database error while updating an entry")
+            error = "Не вдалося зберегти зміни через помилку бази даних. Спробуйте пізніше."
+            database_error = True
         else:
             return redirect(url_for("home"))
 
@@ -103,17 +126,22 @@ def edit_entry(entry_id):
         form=form,
         error=error,
         today=date.today().isoformat(),
-    )
+    ), 503 if database_error else 200
 
 
 @app.route("/entries/<int:entry_id>/delete", methods=["POST"])
 def delete_entry_route(entry_id):
-    entry = get_entry(entry_id)
-    if entry is None:
-        abort(404)
+    try:
+        entry = get_entry(entry_id)
+        if entry is None:
+            abort(404)
 
-    delete_entry(entry_id)
+        delete_entry(entry_id)
+    except sqlite3.Error:
+        app.logger.exception("Database error while deleting an entry")
+        return "Не вдалося видалити запис через помилку бази даних. Спробуйте пізніше.", 503
+
     return redirect(url_for("home"))
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.getenv("FLASK_DEBUG", "False").lower() == "true")
