@@ -25,6 +25,11 @@ app = Flask(__name__)
 init_database()
 
 
+@app.errorhandler(404)
+def page_not_found(error):
+    return "Сторінку або запис не знайдено.", 404
+
+
 @app.route("/", methods=["GET", "POST"])
 def home():
     error = None
