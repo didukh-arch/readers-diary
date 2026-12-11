@@ -1,3 +1,4 @@
+import os
 from datetime import date
 
 from flask import abort, Flask, redirect, render_template, request, url_for
@@ -121,4 +122,4 @@ def delete_entry_route(entry_id):
     return redirect(url_for("home"))
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=os.getenv("FLASK_DEBUG", "False").lower() == "true")
