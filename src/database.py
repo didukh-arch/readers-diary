@@ -54,9 +54,9 @@ def create_entry(entry_date: str, title: str, text: str) -> None:
     title = (title or "").strip()
     text = (text or "").strip()
     entry_date = (entry_date or "").strip()
-    is_valid, error = validate_entry(title, entry_date)
+    is_valid, validation_error = validate_entry(title, entry_date)
     if not is_valid:
-        raise ValueError(error)
+        raise ValueError(validation_error)
 
     with get_database_connection() as connection:
         connection.execute(
@@ -94,9 +94,9 @@ def update_entry(
     title = (title or "").strip()
     text = (text or "").strip()
     entry_date = (entry_date or "").strip()
-    is_valid, error = validate_entry(title, entry_date)
+    is_valid, validation_error = validate_entry(title, entry_date)
     if not is_valid:
-        raise ValueError(error)
+        raise ValueError(validation_error)
 
     with get_database_connection() as connection:
         connection.execute(

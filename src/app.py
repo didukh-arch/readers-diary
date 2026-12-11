@@ -30,7 +30,7 @@ init_database()
 
 
 @app.errorhandler(404)
-def page_not_found(error):
+def page_not_found(_error):
     return "Сторінку або запис не знайдено.", 404
 
 
@@ -70,9 +70,9 @@ def home():
         entries=entries,
         error=error,
         form={
-            "date": request.form.get("date", "") if request.method == "POST" else "",
-            "title": request.form.get("title", "") if request.method == "POST" else "",
-            "text": request.form.get("text", "") if request.method == "POST" else "",
+            "date": request.form.get("date", ""),
+            "title": request.form.get("title", ""),
+            "text": request.form.get("text", ""),
         },
         today=date.today().isoformat(),
     ), 503 if database_error else 200
