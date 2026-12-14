@@ -5,6 +5,7 @@ from datetime import date
 from flask import abort, Flask, redirect, render_template, request, url_for
 
 try:
+    from .ai_service import AiService
     from .database import (
         create_entry,
         delete_entry,
@@ -15,6 +16,7 @@ try:
         validate_entry,
     )
 except ImportError:
+    from ai_service import AiService
     from database import (
         create_entry,
         delete_entry,
@@ -27,11 +29,20 @@ except ImportError:
 
 app = Flask(__name__)
 init_database()
+ai_service = AiService()
 
 
 @app.errorhandler(404)
 def page_not_found(_error):
     return "Сторінку або запис не знайдено.", 404
+
+
+@app.route("/ai/test")
+def ai_test():
+    return ai_service.ask(
+        "You are a helpful assistant.",
+        "Say hello in Ukrainian in one short sentence.",
+    )
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -142,6 +153,7 @@ def delete_entry_route(entry_id):
         return "Не вдалося видалити запис через помилку бази даних. Спробуйте пізніше.", 503
 
     return redirect(url_for("home"))
+
 
 if __name__ == "__main__":
     app.run(debug=os.getenv("FLASK_DEBUG", "False").lower() == "true")
