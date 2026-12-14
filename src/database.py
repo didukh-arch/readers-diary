@@ -48,11 +48,15 @@ def init_database() -> None:
             )
             """
         )
+        columns = [row[1] for row in connection.execute("PRAGMA table_info(entries)").fetchall()]
+        if "summary" not in columns:
+            connection.execute("ALTER TABLE entries ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
 
 
-def create_entry(entry_date: str, title: str, text: str) -> None:
+def create_entry(entry_date: str, title: str, text: str, summary: str = "") -> None:
     title = (title or "").strip()
     text = (text or "").strip()
+    summary = (summary or "").strip()
     entry_date = (entry_date or "").strip()
     is_valid, validation_error = validate_entry(title, entry_date)
     if not is_valid:
@@ -60,8 +64,8 @@ def create_entry(entry_date: str, title: str, text: str) -> None:
 
     with get_database_connection() as connection:
         connection.execute(
-            "INSERT INTO entries (date, title, text) VALUES (?, ?, ?)",
-            (entry_date, title, text),
+            "INSERT INTO entries (date, title, text, summary) VALUES (?, ?, ?, ?)",
+            (entry_date, title, text, summary),
         )
 
 
@@ -69,7 +73,7 @@ def get_entries() -> list[sqlite3.Row]:
     with get_database_connection() as connection:
         entries = connection.execute(
             """
-            SELECT id, date, title, text
+            SELECT id, date, title, text, summary
             FROM entries
             ORDER BY id DESC
             """
@@ -80,7 +84,7 @@ def get_entries() -> list[sqlite3.Row]:
 def get_entry(entry_id: int) -> sqlite3.Row | None:
     with get_database_connection() as connection:
         return connection.execute(
-            "SELECT id, date, title, text FROM entries WHERE id = ?",
+            "SELECT id, date, title, text, summary FROM entries WHERE id = ?",
             (entry_id,),
         ).fetchone()
 
@@ -90,6 +94,7 @@ def update_entry(
     entry_date: str,
     title: str,
     text: str,
+    summary: str | None = None,
 ) -> None:
     title = (title or "").strip()
     text = (text or "").strip()
@@ -99,14 +104,24 @@ def update_entry(
         raise ValueError(validation_error)
 
     with get_database_connection() as connection:
-        connection.execute(
-            """
-            UPDATE entries
-            SET date = ?, title = ?, text = ?
-            WHERE id = ?
-            """,
-            (entry_date, title, text, entry_id),
-        )
+        if summary is None:
+            connection.execute(
+                """
+                UPDATE entries
+                SET date = ?, title = ?, text = ?
+                WHERE id = ?
+                """,
+                (entry_date, title, text, entry_id),
+            )
+        else:
+            connection.execute(
+                """
+                UPDATE entries
+                SET date = ?, title = ?, text = ?, summary = ?
+                WHERE id = ?
+                """,
+                (entry_date, title, text, summary.strip(), entry_id),
+            )
 
 
 def delete_entry(entry_id: int) -> None:

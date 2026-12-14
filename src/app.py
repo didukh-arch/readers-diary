@@ -2,10 +2,10 @@ import os
 import sqlite3
 from datetime import date
 
-from flask import abort, Flask, redirect, render_template, request, url_for
+from flask import abort, Flask, jsonify, redirect, render_template, request, url_for
 
 try:
-    from .ai_service import AiService
+    from .ai_service import AiService, AiServiceError
     from .database import (
         create_entry,
         delete_entry,
@@ -16,7 +16,7 @@ try:
         validate_entry,
     )
 except ImportError:
-    from ai_service import AiService
+    from ai_service import AiService, AiServiceError
     from database import (
         create_entry,
         delete_entry,
@@ -37,12 +37,15 @@ def page_not_found(_error):
     return "Сторінку або запис не знайдено.", 404
 
 
-@app.route("/ai/test")
-def ai_test():
-    return ai_service.ask(
-        "You are a helpful assistant.",
-        "Say hello in Ukrainian in one short sentence.",
-    )
+@app.route("/ai/analyze", methods=["POST"])
+def ai_analyze():
+    payload = request.get_json(silent=True) or {}
+    entry_text = payload.get("text", "")
+    try:
+        result = ai_service.analyze_entry(entry_text)
+        return jsonify({"topic": result.topic, "summary": result.summary})
+    except AiServiceError as exc:
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.route("/", methods=["GET", "POST"])
@@ -54,13 +57,14 @@ def home():
         entry_date = request.form.get("date", "").strip()
         title = request.form.get("title", "").strip()
         text = request.form.get("text", "").strip()
+        summary = request.form.get("summary", "").strip()
 
         is_valid, validation_error = validate_entry(title, entry_date)
         if not is_valid:
             error = validation_error
         else:
             try:
-                create_entry(entry_date, title, text)
+                create_entry(entry_date, title, text, summary)
             except ValueError as validation_error:
                 error = str(validation_error)
             except sqlite3.Error:
@@ -84,6 +88,7 @@ def home():
             "date": request.form.get("date", ""),
             "title": request.form.get("title", ""),
             "text": request.form.get("text", ""),
+            "summary": request.form.get("summary", ""),
         },
         today=date.today().isoformat(),
     ), 503 if database_error else 200
