@@ -1,6 +1,18 @@
 import json
 from pathlib import Path
 from ollama import Client
+from pydantic import BaseModel, Field
+
+
+class EntryAnalysisResult(BaseModel):
+    topic: str = Field(
+        default="",
+        description="Short main topic of the diary entry in Ukrainian (2-5 words)",
+    )
+    summary: str = Field(
+        default="",
+        description="Concise summary of the diary entry in Ukrainian, maximum 2 sentences",
+    )
 
 
 class AiService:
@@ -17,12 +29,14 @@ class AiService:
         prompt_path = base_dir / "Prompts" / "ai1-system.txt"
         self.ai1_prompt = prompt_path.read_text(encoding="utf-8")
 
-    def ask(self, instructions: str, user_text: str) -> str:
+    def analyze_entry(self, entry_text: str) -> EntryAnalysisResult:
         response = self.client.chat(
             model=self.model,
             messages=[
-                {"role": "system", "content": instructions},
-                {"role": "user", "content": user_text},
+                {"role": "system", "content": self.ai1_prompt},
+                {"role": "user", "content": entry_text},
             ],
+            format=EntryAnalysisResult.model_json_schema(),
+            options={"temperature": 0.2},
         )
-        return response.message.content.strip()
+        return EntryAnalysisResult.model_validate_json(response.message.content)
