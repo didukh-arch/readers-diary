@@ -42,6 +42,22 @@
                 <textarea id="text" name="text">{{ form.text }}</textarea>
             </div>
 
+            <div>
+                <label for="summary">Короткий підсумок</label>
+                <input
+                    type="text"
+                    id="summary"
+                    name="summary"
+                    value="{{ form.summary }}"
+                >
+            </div>
+
+            <div>
+                <button type="button" id="ai-analyze-btn">AI: визначити тему і підсумок</button>
+                <span id="ai-loading" style="display: none;">AI аналізує запис...</span>
+                <p id="ai-error" role="alert"></p>
+            </div>
+
             <button type="submit">Зберегти запис</button>
         </form>
 
@@ -52,6 +68,9 @@
                     <article>
                         <h3>{{ entry["title"] }}</h3>
                         <time datetime="{{ entry["date"] }}">{{ entry["date"] }}</time>
+                        {% if entry["summary"] %}
+                            <p><em>Підсумок: {{ entry["summary"] }}</em></p>
+                        {% endif %}
                         {% if entry["text"] %}
                             <p>{{ entry["text"] }}</p>
                         {% endif %}
@@ -70,5 +89,41 @@
             {% endif %}
         </section>
     </main>
+
+    <script>
+        document.getElementById("ai-analyze-btn").addEventListener("click", async () => {
+            const textEl = document.getElementById("text");
+            const titleEl = document.getElementById("title");
+            const summaryEl = document.getElementById("summary");
+            const btn = document.getElementById("ai-analyze-btn");
+            const loading = document.getElementById("ai-loading");
+            const errorBox = document.getElementById("ai-error");
+
+            errorBox.textContent = "";
+            btn.disabled = true;
+            loading.style.display = "inline";
+
+            try {
+                const response = await fetch("/ai/analyze", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: textEl.value })
+                });
+                const data = await response.json();
+
+                if (!response.ok) {
+                    errorBox.textContent = data.error || "AI-функція тимчасово недоступна, спробуйте пізніше.";
+                } else {
+                    titleEl.value = data.topic;
+                    summaryEl.value = data.summary;
+                }
+            } catch (err) {
+                errorBox.textContent = "AI-функція тимчасово недоступна, спробуйте пізніше.";
+            } finally {
+                btn.disabled = false;
+                loading.style.display = "none";
+            }
+        });
+    </script>
 </body>
 </html>
