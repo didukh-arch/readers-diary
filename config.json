@@ -1,6 +1,7 @@
 {
   "Ollama": {
     "Endpoint": "http://localhost:11434",
-    "ChatModel": "qwen3:4b-instruct"
+    "ChatModel": "qwen3:4b-instruct",
+    "EmbeddingModel": "embeddinggemma"
   }
 }

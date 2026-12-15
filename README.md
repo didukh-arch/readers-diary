@@ -29,3 +29,9 @@
 2. Завантажте локальну мовну модель:
    ```bash
    ollama pull qwen3:4b-instruct
+
+## Запуск бази даних векторів (pgvector)
+
+1. Запустіть контейнер PostgreSQL із розширенням `pgvector`:
+   ```bash
+   docker run -d --name ragdb -e POSTGRES_PASSWORD=postgres -p 5433:5432 pgvector/pgvector:pg17   

@@ -1,7 +1,10 @@
+import json
 import os
 import sqlite3
 from datetime import date
+from pathlib import Path
 
+import ollama
 from flask import abort, Flask, jsonify, redirect, render_template, request, url_for
 
 try:
@@ -15,6 +18,8 @@ try:
         update_entry,
         validate_entry,
     )
+    from .embedding_service import EmbeddingService
+    from .vector_store import VectorStore, build_chunk_text
 except ImportError:
     from ai_service import AiService, AiServiceError
     from database import (
@@ -26,10 +31,16 @@ except ImportError:
         update_entry,
         validate_entry,
     )
+    from embedding_service import EmbeddingService
+    from vector_store import VectorStore, build_chunk_text
+
+BASE_DIR = Path(__file__).resolve().parent.parent
 
 app = Flask(__name__)
 init_database()
 ai_service = AiService()
+embedding_service = EmbeddingService(str(BASE_DIR / "config.json"))
+vector_store = VectorStore()
 
 
 @app.errorhandler(404)
@@ -48,6 +59,77 @@ def ai_analyze():
         return jsonify({"error": str(exc)}), 400
 
 
+@app.route("/ai/reindex", methods=["POST", "GET"])
+def ai_reindex():
+    try:
+        entries = get_entries()
+        for entry in entries:
+            chunk = build_chunk_text(entry["date"], entry["title"], entry["text"])
+            vec = embedding_service.create(chunk)
+            vector_store.save(entry["id"], chunk, vec)
+        return jsonify({"status": "ok", "indexed": len(entries)})
+    except Exception as exc:
+        app.logger.exception("Error while reindexing entries")
+        return jsonify({"error": f"Не вдалося виконати переіндексацію: {exc}"}), 503
+
+
+@app.route("/ai/ask", methods=["POST"])
+def ai_ask():
+    payload = request.get_json(silent=True) or {}
+    question = payload.get("question", "").strip()
+    if not question:
+        return jsonify({"error": "Введіть запитання."}), 400
+
+    try:
+        prompt_path = BASE_DIR / "Prompts" / "ai2-system.txt"
+        system_prompt = prompt_path.read_text(encoding="utf-8")
+
+        q_vector = embedding_service.create(question)
+        found_records = vector_store.search(q_vector, k=3)
+
+        if not found_records:
+            return jsonify(
+                {
+                    "answer": "У вашому щоденнику ще немає проіндексованих записів.",
+                    "sources": [],
+                }
+            )
+
+        context = "\n".join(
+            f"[{i + 1}] {text}" for i, text in enumerate(found_records)
+        )
+        user_message = f"CONTEXT:\n{context}\n\nQUESTION: {question}"
+
+        config_path = BASE_DIR / "config.json"
+        cfg = json.loads(config_path.read_text(encoding="utf-8"))
+        ollama_cfg = cfg.get("Ollama", cfg)
+        client = ollama.Client(
+            host=ollama_cfg.get("Endpoint", "http://localhost:11434")
+        )
+        chat_model = ollama_cfg.get("ChatModel", "qwen3:4b-instruct")
+
+        response = client.chat(
+            model=chat_model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message},
+            ],
+        )
+        answer = response["message"]["content"]
+
+        return jsonify({"answer": answer, "sources": found_records})
+    except Exception as exc:
+        app.logger.exception("Error during RAG question answering")
+        return (
+            jsonify(
+                {
+                    "error": f"Сервіс AI або база даних тимчасово недоступні. Перевірте Ollama та Docker (ragdb). Деталі: {exc}"
+                }
+            ),
+            503,
+        )
+
+
 @app.route("/", methods=["GET", "POST"])
 def home():
     error = None
@@ -64,7 +146,7 @@ def home():
             error = validation_error
         else:
             try:
-                create_entry(entry_date, title, text, summary)
+                created_id = create_entry(entry_date, title, text, summary)
             except ValueError as validation_error:
                 error = str(validation_error)
             except sqlite3.Error:
@@ -72,6 +154,18 @@ def home():
                 error = "Не вдалося зберегти запис через помилку бази даних. Спробуйте пізніше."
                 database_error = True
             else:
+                try:
+                    if created_id is None:
+                        all_entries = get_entries()
+                        if all_entries:
+                            created_id = max(e["id"] for e in all_entries)
+                    if created_id is not None:
+                        chunk = build_chunk_text(entry_date, title, text)
+                        vec = embedding_service.create(chunk)
+                        vector_store.save(created_id, chunk, vec)
+                except Exception:
+                    app.logger.exception("Failed to index newly created entry")
+
                 return redirect(url_for("home"))
 
     try:
@@ -134,6 +228,13 @@ def edit_entry(entry_id):
             error = "Не вдалося зберегти зміни через помилку бази даних. Спробуйте пізніше."
             database_error = True
         else:
+            try:
+                chunk = build_chunk_text(form["date"], form["title"], form["text"])
+                vec = embedding_service.create(chunk)
+                vector_store.save(entry_id, chunk, vec)
+            except Exception:
+                app.logger.exception("Failed to reindex updated entry %s", entry_id)
+
             return redirect(url_for("home"))
 
     return render_template(
@@ -156,6 +257,11 @@ def delete_entry_route(entry_id):
     except sqlite3.Error:
         app.logger.exception("Database error while deleting an entry")
         return "Не вдалося видалити запис через помилку бази даних. Спробуйте пізніше.", 503
+
+    try:
+        vector_store.delete(entry_id)
+    except Exception:
+        app.logger.exception("Failed to delete vector for entry %s", entry_id)
 
     return redirect(url_for("home"))
 
