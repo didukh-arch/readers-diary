@@ -48,11 +48,36 @@ class AgentService:
                     },
                 },
             }
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_entries",
+                    "description": "Lists diary entries within a date range (inclusive). Dates must be yyyy-MM-dd.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "from": {
+                                "type": "string",
+                                "description": "Start date in format yyyy-MM-dd",
+                            },
+                            "to": {
+                                "type": "string",
+                                "description": "End date in format yyyy-MM-dd",
+                            },
+                        },
+                        "required": ["from", "to"],
+                    },
+                },
+            },
         ]
 
     def _execute_tool(self, name: str, arguments: dict) -> str:
         if name == "get_today":
             return self.tools.get_today()
+        if name == "list_entries":
+            start = arguments.get("from") or arguments.get("from_date") or ""
+            end = arguments.get("to") or arguments.get("to_date") or ""
+            return self.tools.list_entries(start, end)
         return f"Error: unknown tool '{name}'."
 
     def run(self, instructions: str, user_text: str) -> AgentResult:
