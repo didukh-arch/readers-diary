@@ -29,6 +29,13 @@
             border: 2px solid #4a90e2;
             border-radius: 8px;
             padding: 16px 20px;
+            margin-bottom: 20px;
+        }
+        .agent-card {
+            background: #f4fbf7;
+            border: 2px solid #2f855a;
+            border-radius: 8px;
+            padding: 16px 20px;
             margin-bottom: 24px;
         }
         .form-group {
@@ -64,6 +71,10 @@
         button:hover {
             background: #eef2f7;
         }
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
         button.primary {
             background: #2b6cb0;
             color: #fff;
@@ -72,6 +83,15 @@
         }
         button.primary:hover {
             background: #235891;
+        }
+        button.agent-btn {
+            background: #2f855a;
+            color: #fff;
+            border-color: #2f855a;
+            font-weight: 600;
+        }
+        button.agent-btn:hover {
+            background: #276749;
         }
         button.danger {
             color: #b91c1c;
@@ -190,7 +210,30 @@
             </div>
         </section>
 
-        <section>
+        <section class="agent-card">
+            <h2 style="margin-top: 0; font-size: 18px;">AI-агент щоденника (AI-3)</h2>
+            <label for="agent-request">Запит до агента:</label>
+            <div class="rag-row">
+                <input
+                    type="text"
+                    id="agent-request"
+                    placeholder="Наприклад: Підсумуй мій місяць і збережи підсумок"
+                    onkeydown="if (event.key === 'Enter') { event.preventDefault(); runAgent(); }"
+                >
+                <button type="button" id="agent-run-btn" class="agent-btn" onclick="runAgent()">Виконати</button>
+            </div>
+            <p id="agent-loading" style="display: none; color: #555; margin: 8px 0 0 0;">Агент виконує кроки (до 1 хв)...</p>
+            <p id="agent-error" role="alert" class="error-msg" style="margin: 8px 0 0 0;"></p>
+
+            <div id="agent-result" style="display: none; margin-top: 12px;">
+                <strong>Відповідь агента:</strong>
+                <p id="agent-answer" style="margin: 4px 0 10px 0; white-space: pre-line;"></p>
+                <strong>Виконані дії:</strong>
+                <ul id="agent-actions" style="margin: 6px 0 0 0; padding-left: 20px;"></ul>
+            </div>
+        </section>
+
+        <section id="entries-section">
             <h2>Записи</h2>
             {% if entries %}
                 {% for entry in entries %}
@@ -219,35 +262,10 @@
                 <p>Записів ще немає.</p>
             {% endif %}
         </section>
-
-        <section>
-            <h2>AI-агент щоденника (AI-3)</h2>
-            <div>
-                <label for="agent-request">Запит до агента:</label>
-                <input
-                    type="text"
-                    id="agent-request"
-                    placeholder="Наприклад: Підсумуй мій місяць і збережи підсумок"
-                    style="width: 70%;"
-                >
-                <button type="button" id="agent-run-btn">Виконати</button>
-                <span id="agent-loading" style="display: none;">Агент виконує кроки (до 1 хв)...</span>
-            </div>
-
-            <p id="agent-error" role="alert"></p>
-
-            <div id="agent-result" style="display: none; margin-top: 12px;">
-                <strong>Відповідь агента:</strong>
-                <p id="agent-answer"></p>
-                <strong>Виконані дії:</strong>
-                <ul id="agent-actions"></ul>
-            </div>
-        </section>
-        
     </main>
 
     <script>
-        document.getElementById("ai-analyze-btn").addEventListener("click", async () => {
+        document.getElementById("ai-analyze-btn")?.addEventListener("click", async () => {
             const textEl = document.getElementById("text");
             const titleEl = document.getElementById("title");
             const summaryEl = document.getElementById("summary");
@@ -322,6 +340,74 @@
             } catch (e) {
                 statusEl.textContent = "";
                 answerEl.textContent = "Не вдалося з’єднатися із сервером.";
+            }
+        }
+
+        async function runAgent() {
+            const reqEl = document.getElementById("agent-request");
+            const btn = document.getElementById("agent-run-btn");
+            const loading = document.getElementById("agent-loading");
+            const errorBox = document.getElementById("agent-error");
+            const resultBox = document.getElementById("agent-result");
+            const answerEl = document.getElementById("agent-answer");
+            const actionsEl = document.getElementById("agent-actions");
+
+            errorBox.textContent = "";
+            resultBox.style.display = "none";
+            actionsEl.innerHTML = "";
+            btn.disabled = true;
+            loading.style.display = "block";
+
+            try {
+                const response = await fetch("/ai/agent", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ text: reqEl.value })
+                });
+
+                const rawText = await response.text();
+                let data = {};
+                try {
+                    data = JSON.parse(rawText);
+                } catch {
+                    errorBox.textContent = `Помилка сервера (${response.status}): перевірте маршрут /ai/agent у src/app.py.`;
+                    return;
+                }
+
+                if (!response.ok) {
+                    errorBox.textContent = data.error || "AI-агент тимчасово недоступний.";
+                } else {
+                    answerEl.textContent = data.answer;
+                    const actions = data.actions || [];
+                    if (actions.length === 0) {
+                        const li = document.createElement("li");
+                        li.textContent = "Інструменти не викликалися.";
+                        actionsEl.appendChild(li);
+                    } else {
+                        actions.forEach((act) => {
+                            const li = document.createElement("li");
+                            li.textContent = act;
+                            actionsEl.appendChild(li);
+                        });
+                    }
+                    resultBox.style.display = "block";
+
+                    const pageResp = await fetch("/");
+                    if (pageResp.ok) {
+                        const html = await pageResp.text();
+                        const doc = new DOMParser().parseFromString(html, "text/html");
+                        const updatedSection = doc.getElementById("entries-section");
+                        const currentSection = document.getElementById("entries-section");
+                        if (updatedSection && currentSection) {
+                            currentSection.innerHTML = updatedSection.innerHTML;
+                        }
+                    }
+                }
+            } catch (err) {
+                errorBox.textContent = "Помилка з'єднання із сервером.";
+            } finally {
+                btn.disabled = false;
+                loading.style.display = "none";
             }
         }
     </script>
