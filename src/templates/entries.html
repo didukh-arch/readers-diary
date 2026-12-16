@@ -219,6 +219,31 @@
                 <p>Записів ще немає.</p>
             {% endif %}
         </section>
+
+        <section>
+            <h2>AI-агент щоденника (AI-3)</h2>
+            <div>
+                <label for="agent-request">Запит до агента:</label>
+                <input
+                    type="text"
+                    id="agent-request"
+                    placeholder="Наприклад: Підсумуй мій місяць і збережи підсумок"
+                    style="width: 70%;"
+                >
+                <button type="button" id="agent-run-btn">Виконати</button>
+                <span id="agent-loading" style="display: none;">Агент виконує кроки (до 1 хв)...</span>
+            </div>
+
+            <p id="agent-error" role="alert"></p>
+
+            <div id="agent-result" style="display: none; margin-top: 12px;">
+                <strong>Відповідь агента:</strong>
+                <p id="agent-answer"></p>
+                <strong>Виконані дії:</strong>
+                <ul id="agent-actions"></ul>
+            </div>
+        </section>
+        
     </main>
 
     <script>

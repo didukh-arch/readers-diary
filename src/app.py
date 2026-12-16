@@ -129,16 +129,21 @@ def ai_ask():
             503,
         )
 
+@app.route("/ai/agent", methods=["POST"])
+def ai_agent():
+    payload = request.get_json(silent=True) or {}
+    user_text = (payload.get("text") or "").strip()
+    if not user_text:
+        return jsonify({"error": "Введіть запит для AI-агента."}), 400
 
-@app.route("/ai/agent-test")
-def ai_agent_test():
+    prompt_path = Path(__file__).resolve().parent.parent / "Prompts" / "ai3-system.txt"
+    instructions = prompt_path.read_text(encoding="utf-8")
+
     try:
-        from .agent_service import AgentService
-    except ImportError:
-        from agent_service import AgentService
-
-    res = AgentService().run("Answer in Ukrainian.", "What date is it today?")
-    return jsonify({"answer": res.answer, "actions": res.actions})
+        result = AgentService().run(instructions, user_text)
+        return jsonify({"answer": result.answer, "actions": result.actions})
+    except AgentServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
 
 
 @app.route("/", methods=["GET", "POST"])
