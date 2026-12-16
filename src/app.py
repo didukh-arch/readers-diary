@@ -8,6 +8,7 @@ import ollama
 from flask import abort, Flask, jsonify, redirect, render_template, request, url_for
 
 try:
+    from .agent_service import AgentService, AgentServiceError
     from .ai_service import AiService, AiServiceError
     from .database import (
         create_entry,
@@ -21,6 +22,7 @@ try:
     from .embedding_service import EmbeddingService
     from .vector_store import VectorStore, build_chunk_text
 except ImportError:
+    from agent_service import AgentService, AgentServiceError
     from ai_service import AiService, AiServiceError
     from database import (
         create_entry,
@@ -128,6 +130,26 @@ def ai_ask():
             ),
             503,
         )
+
+
+@app.route("/ai/agent", methods=["POST"])
+def ai_agent():
+    payload = request.get_json(silent=True) or {}
+    user_text = (payload.get("text") or "").strip()
+    if not user_text:
+        return jsonify({"error": "Введіть запит для AI-агента."}), 400
+
+    prompt_path = BASE_DIR / "Prompts" / "ai3-system.txt"
+    if not prompt_path.exists():
+        return jsonify({"error": "Не знайдено файл промпту Prompts/ai3-system.txt."}), 500
+
+    instructions = prompt_path.read_text(encoding="utf-8")
+
+    try:
+        result = AgentService().run(instructions, user_text)
+        return jsonify({"answer": result.answer, "actions": result.actions})
+    except AgentServiceError as exc:
+        return jsonify({"error": str(exc)}), 503
 
 
 @app.route("/", methods=["GET", "POST"])
