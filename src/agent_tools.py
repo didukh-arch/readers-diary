@@ -2,9 +2,9 @@ import json
 from datetime import date
 
 try:
-    from .database import get_entries
+    from .database import create_entry as db_create_entry, get_entries, validate_entry
 except ImportError:
-    from database import get_entries
+    from database import create_entry as db_create_entry, get_entries, validate_entry
 
 
 class AgentTools:
@@ -50,3 +50,19 @@ class AgentTools:
             return "No diary entries found for this period."
 
         return json.dumps(filtered, ensure_ascii=False)
+
+    def create_entry(self, entry_date: str, title: str, text: str) -> str:
+        cleaned_date = (entry_date or "").strip()
+        cleaned_title = (title or "").strip()
+        cleaned_text = (text or "").strip()
+        self.actions.append(f"create_entry(date={cleaned_date}, title={cleaned_title})")
+
+        is_valid, validation_error = validate_entry(cleaned_title, cleaned_date)
+        if not is_valid:
+            return f"Error: {validation_error}"
+
+        if len(cleaned_text) < 10:
+            return "Error: текст запису має містити щонайменше 10 символів."
+
+        db_create_entry(cleaned_date, cleaned_title, cleaned_text)
+        return f"Created diary entry '{cleaned_title}' for date {cleaned_date}."

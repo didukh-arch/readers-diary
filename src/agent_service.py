@@ -47,7 +47,7 @@ class AgentService:
                         "required": [],
                     },
                 },
-            }
+            },
             {
                 "type": "function",
                 "function": {
@@ -69,6 +69,31 @@ class AgentService:
                     },
                 },
             },
+            {
+                "type": "function",
+                "function": {
+                    "name": "create_entry",
+                    "description": "Creates a new diary entry (for example, a monthly summary). Date must be yyyy-MM-dd and not in the future, title is required, text must have at least 10 characters.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "date": {
+                                "type": "string",
+                                "description": "Entry date in format yyyy-MM-dd (today or earlier)",
+                            },
+                            "title": {
+                                "type": "string",
+                                "description": "Short title of the diary entry",
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "Full text content of the diary entry (at least 10 characters)",
+                            },
+                        },
+                        "required": ["date", "title", "text"],
+                    },
+                },
+            },
         ]
 
     def _execute_tool(self, name: str, arguments: dict) -> str:
@@ -78,6 +103,12 @@ class AgentService:
             start = arguments.get("from") or arguments.get("from_date") or ""
             end = arguments.get("to") or arguments.get("to_date") or ""
             return self.tools.list_entries(start, end)
+        if name == "create_entry":
+            return self.tools.create_entry(
+                arguments.get("date", ""),
+                arguments.get("title", ""),
+                arguments.get("text", ""),
+            )
         return f"Error: unknown tool '{name}'."
 
     def run(self, instructions: str, user_text: str) -> AgentResult:
