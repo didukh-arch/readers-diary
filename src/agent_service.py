@@ -1,0 +1,109 @@
+import json
+from dataclasses import dataclass
+from pathlib import Path
+import httpx
+from ollama import Client, RequestError, ResponseError
+
+try:
+    from .agent_tools import AgentTools
+except ImportError:
+    from agent_tools import AgentTools
+
+
+class AgentServiceError(Exception):
+    pass
+
+
+@dataclass
+class AgentResult:
+    answer: str
+    actions: list[str]
+
+
+class AgentService:
+    MAX_ITERATIONS = 5
+
+    def __init__(self, tools: AgentTools | None = None) -> None:
+        base_dir = Path(__file__).resolve().parent.parent
+        config_path = base_dir / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        ollama_cfg = config.get("Ollama", {})
+
+        self.endpoint = ollama_cfg.get("Endpoint", "http://localhost:11434")
+        self.model = ollama_cfg.get("ChatModel", "qwen3:4b-instruct")
+        self.client = Client(host=self.endpoint, timeout=180.0)
+        self.tools = tools or AgentTools()
+
+    def _get_tool_definitions(self) -> list[dict]:
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": "get_today",
+                    "description": "Returns today's date in the format yyyy-MM-dd.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {},
+                        "required": [],
+                    },
+                },
+            }
+        ]
+
+    def _execute_tool(self, name: str, arguments: dict) -> str:
+        if name == "get_today":
+            return self.tools.get_today()
+        return f"Error: unknown tool '{name}'."
+
+    def run(self, instructions: str, user_text: str) -> AgentResult:
+        cleaned_text = (user_text or "").strip()
+        if not cleaned_text:
+            raise AgentServiceError("Введіть запит для AI-агента.")
+
+        messages = [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": cleaned_text},
+        ]
+        tool_defs = self._get_tool_definitions()
+
+        try:
+            for _step in range(self.MAX_ITERATIONS):
+                response = self.client.chat(
+                    model=self.model,
+                    messages=messages,
+                    tools=tool_defs,
+                    options={"temperature": 0.1},
+                )
+                msg = response.message
+                messages.append(msg)
+
+                if not msg.tool_calls:
+                    return AgentResult(
+                        answer=(msg.content or "").strip(),
+                        actions=self.tools.actions,
+                    )
+
+                for tool_call in msg.tool_calls:
+                    fn_name = tool_call.function.name
+                    fn_args = tool_call.function.arguments or {}
+                    if isinstance(fn_args, str):
+                        try:
+                            fn_args = json.loads(fn_args)
+                        except json.JSONDecodeError:
+                            fn_args = {}
+
+                    tool_output = self._execute_tool(fn_name, fn_args)
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_name": fn_name,
+                            "content": str(tool_output),
+                        }
+                    )
+
+            return AgentResult(
+                answer="Агент досяг ліміту кроків (5) і зупинив виконання.",
+                actions=self.tools.actions,
+            )
+        except (RequestError, ResponseError, httpx.ConnectError, httpx.TimeoutException) as exc:
+            raise AgentServiceError("AI-агент тимчасово недоступний, спробуйте пізніше.") from exc

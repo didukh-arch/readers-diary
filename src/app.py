@@ -130,6 +130,17 @@ def ai_ask():
         )
 
 
+@app.route("/ai/agent-test")
+def ai_agent_test():
+    try:
+        from .agent_service import AgentService
+    except ImportError:
+        from agent_service import AgentService
+
+    res = AgentService().run("Answer in Ukrainian.", "What date is it today?")
+    return jsonify({"answer": res.answer, "actions": res.actions})
+
+
 @app.route("/", methods=["GET", "POST"])
 def home():
     error = None
