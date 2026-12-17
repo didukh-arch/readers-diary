@@ -1,13 +1,34 @@
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
-import httpx
-from ollama import Client, RequestError, ResponseError
+
+from ollama import Client
 
 try:
     from .agent_tools import AgentTools
+    from .prompt_data import wrap_tag
+    from .resilience import (
+        ATTEMPT_TIMEOUT_SEC,
+        MAX_OUTPUT_TOKENS,
+        MSG_UNAVAILABLE,
+        AiUnavailableError,
+        call_with_resilience,
+        extract_tokens,
+        log_ai_call,
+    )
 except ImportError:
     from agent_tools import AgentTools
+    from prompt_data import wrap_tag
+    from resilience import (
+        ATTEMPT_TIMEOUT_SEC,
+        MAX_OUTPUT_TOKENS,
+        MSG_UNAVAILABLE,
+        AiUnavailableError,
+        call_with_resilience,
+        extract_tokens,
+        log_ai_call,
+    )
 
 
 class AgentServiceError(Exception):
@@ -31,7 +52,7 @@ class AgentService:
 
         self.endpoint = ollama_cfg.get("Endpoint", "http://localhost:11434")
         self.model = ollama_cfg.get("ChatModel", "qwen3:4b-instruct")
-        self.client = Client(host=self.endpoint, timeout=180.0)
+        self.client = Client(host=self.endpoint, timeout=ATTEMPT_TIMEOUT_SEC)
         self.tools = tools or AgentTools()
 
     def _get_tool_definitions(self) -> list[dict]:
@@ -41,11 +62,7 @@ class AgentService:
                 "function": {
                     "name": "get_today",
                     "description": "Returns today's date in the format yyyy-MM-dd.",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {},
-                        "required": [],
-                    },
+                    "parameters": {"type": "object", "properties": {}, "required": []},
                 },
             },
             {
@@ -56,14 +73,8 @@ class AgentService:
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "from": {
-                                "type": "string",
-                                "description": "Start date in format yyyy-MM-dd",
-                            },
-                            "to": {
-                                "type": "string",
-                                "description": "End date in format yyyy-MM-dd",
-                            },
+                            "from": {"type": "string", "description": "Start date in format yyyy-MM-dd"},
+                            "to": {"type": "string", "description": "End date in format yyyy-MM-dd"},
                         },
                         "required": ["from", "to"],
                     },
@@ -77,18 +88,9 @@ class AgentService:
                     "parameters": {
                         "type": "object",
                         "properties": {
-                            "date": {
-                                "type": "string",
-                                "description": "Entry date in format yyyy-MM-dd (today or earlier)",
-                            },
-                            "title": {
-                                "type": "string",
-                                "description": "Short title of the diary entry",
-                            },
-                            "text": {
-                                "type": "string",
-                                "description": "Full text content of the diary entry (at least 10 characters)",
-                            },
+                            "date": {"type": "string", "description": "Entry date in format yyyy-MM-dd (today or earlier)"},
+                            "title": {"type": "string", "description": "Short title of the diary entry"},
+                            "text": {"type": "string", "description": "Full text content of the diary entry (at least 10 characters)"},
                         },
                         "required": ["date", "title", "text"],
                     },
@@ -109,7 +111,7 @@ class AgentService:
                 arguments.get("title", ""),
                 arguments.get("text", ""),
             )
-        return f"Error: unknown tool '{name}'."
+        return wrap_tag("tool_result", f"Error: unknown tool '{name}'.")
 
     def run(self, instructions: str, user_text: str) -> AgentResult:
         cleaned_text = (user_text or "").strip()
@@ -118,22 +120,44 @@ class AgentService:
 
         messages = [
             {"role": "system", "content": instructions},
-            {"role": "user", "content": cleaned_text},
+            {"role": "user", "content": wrap_tag("user_request", cleaned_text)},
         ]
         tool_defs = self._get_tool_definitions()
 
+        started = time.perf_counter()
+        total_in = 0
+        total_out = 0
+        saw_tokens = False
+
         try:
             for _step in range(self.MAX_ITERATIONS):
-                response = self.client.chat(
-                    model=self.model,
-                    messages=messages,
-                    tools=tool_defs,
-                    options={"temperature": 0.1},
+                response = call_with_resilience(
+                    lambda: self.client.chat(
+                        model=self.model,
+                        messages=messages,
+                        tools=tool_defs,
+                        options={"temperature": 0.1, "num_predict": MAX_OUTPUT_TOKENS},
+                    ),
+                    feature="ai-3",
                 )
+                in_tok, out_tok = extract_tokens(response)
+                if in_tok is not None or out_tok is not None:
+                    saw_tokens = True
+                    total_in += in_tok or 0
+                    total_out += out_tok or 0
+
                 msg = response.message
                 messages.append(msg)
 
                 if not msg.tool_calls:
+                    duration_ms = int((time.perf_counter() - started) * 1000)
+                    log_ai_call(
+                        "ai-3",
+                        duration_ms,
+                        total_in if saw_tokens else None,
+                        total_out if saw_tokens else None,
+                        "ok",
+                    )
                     return AgentResult(
                         answer=(msg.content or "").strip(),
                         actions=self.tools.actions,
@@ -157,9 +181,25 @@ class AgentService:
                         }
                     )
 
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            log_ai_call(
+                "ai-3",
+                duration_ms,
+                total_in if saw_tokens else None,
+                total_out if saw_tokens else None,
+                "max_iterations",
+            )
             return AgentResult(
                 answer="Агент досяг ліміту кроків (5) і зупинив виконання.",
                 actions=self.tools.actions,
             )
-        except (RequestError, ResponseError, httpx.ConnectError, httpx.TimeoutException) as exc:
-            raise AgentServiceError("AI-агент тимчасово недоступний, спробуйте пізніше.") from exc
+        except AiUnavailableError as exc:
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            log_ai_call(
+                "ai-3",
+                duration_ms,
+                total_in if saw_tokens else None,
+                total_out if saw_tokens else None,
+                "error",
+            )
+            raise AgentServiceError(MSG_UNAVAILABLE) from exc

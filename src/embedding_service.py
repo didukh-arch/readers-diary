@@ -1,5 +1,11 @@
 import json
+
 import ollama
+
+try:
+    from .resilience import ATTEMPT_TIMEOUT_SEC, call_with_resilience
+except ImportError:
+    from resilience import ATTEMPT_TIMEOUT_SEC, call_with_resilience
 
 
 class EmbeddingService:
@@ -9,8 +15,11 @@ class EmbeddingService:
         ollama_cfg = cfg.get("Ollama", cfg)
         self.endpoint = ollama_cfg.get("Endpoint", "http://localhost:11434")
         self.model = ollama_cfg.get("EmbeddingModel", "embeddinggemma")
-        self.client = ollama.Client(host=self.endpoint)
+        self.client = ollama.Client(host=self.endpoint, timeout=ATTEMPT_TIMEOUT_SEC)
 
     def create(self, text: str) -> list[float]:
-        response = self.client.embed(model=self.model, input=text)
+        response = call_with_resilience(
+            lambda: self.client.embed(model=self.model, input=text),
+            feature="embedding",
+        )
         return response["embeddings"][0]
