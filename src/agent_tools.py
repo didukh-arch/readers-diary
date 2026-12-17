@@ -3,8 +3,10 @@ from datetime import date
 
 try:
     from .database import create_entry as db_create_entry, get_entries, validate_entry
+    from .prompt_data import wrap_tag
 except ImportError:
     from database import create_entry as db_create_entry, get_entries, validate_entry
+    from prompt_data import wrap_tag
 
 
 class AgentTools:
@@ -14,7 +16,7 @@ class AgentTools:
     def get_today(self) -> str:
         today = date.today().isoformat()
         self.actions.append(f"get_today() -> {today}")
-        return today
+        return wrap_tag("tool_result", today)
 
     def list_entries(self, from_date: str, to_date: str) -> str:
         start = (from_date or "").strip()
@@ -27,7 +29,7 @@ class AgentTools:
             if end:
                 date.fromisoformat(end)
         except ValueError:
-            return "Error: dates must be in format yyyy-MM-dd."
+            return wrap_tag("tool_result", "Error: dates must be in format yyyy-MM-dd.")
 
         entries = get_entries()
         filtered = []
@@ -47,9 +49,9 @@ class AgentTools:
             )
 
         if not filtered:
-            return "No diary entries found for this period."
+            return wrap_tag("tool_result", "No diary entries found for this period.")
 
-        return json.dumps(filtered, ensure_ascii=False)
+        return wrap_tag("tool_result", json.dumps(filtered, ensure_ascii=False))
 
     def create_entry(self, entry_date: str, title: str, text: str) -> str:
         cleaned_date = (entry_date or "").strip()
@@ -59,10 +61,10 @@ class AgentTools:
 
         is_valid, validation_error = validate_entry(cleaned_title, cleaned_date)
         if not is_valid:
-            return f"Error: {validation_error}"
+            return wrap_tag("tool_result", f"Error: {validation_error}")
 
         if len(cleaned_text) < 10:
-            return "Error: текст запису має містити щонайменше 10 символів."
+            return wrap_tag("tool_result", "Error: текст запису має містити щонайменше 10 символів.")
 
         db_create_entry(cleaned_date, cleaned_title, cleaned_text)
-        return f"Created diary entry '{cleaned_title}' for date {cleaned_date}."
+        return wrap_tag("tool_result", f"Created diary entry '{cleaned_title}' for date {cleaned_date}.")
