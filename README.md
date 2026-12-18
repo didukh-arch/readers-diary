@@ -1,54 +1,73 @@
-# Щоденник читача
+# Personal Diary ("Особистий щоденник")
 
-Вебзастосунок для студентів та любителів читання, який допомагає вести облік прочитаних і запланованих книжок, зберігати власні враження та швидко обирати наступну книжку для читання.
+A full-stack personal diary web application with local AI integration: automatic topic and summary extraction, semantic RAG search over past entries, and a tool-using AI agent. Built with Python, Flask, PostgreSQL (`pgvector`), Docker, and Ollama (`qwen3:4b-instruct`).
 
-## Функції MVP
-- Додавання нової книжки (назва, автор, рік, статус, враження)
-- Перегляд списку всіх збережених книжок
-- Редагування інформації про книжку та оновлення статусу
-- Видалення книжки зі списку
-- Фільтрація книжок за статусом читання
-- Автоматичне генерування короткого опису книжки за назвою та автором (AI)
+## Screenshots
 
-## AI-функції (заплановано)
-- Формування короткого опису книжки за назвою та автором (входить до MVP)
-- Рекомендація, що почитати далі на основі збережених списків і вражень
-- Автоматичне додавання книжки за назвою із заповненням опису та жанру
+![Main screen and AI-1 analysis](docs/screenshots/main.png)
+![AI-2 semantic RAG search](docs/screenshots/ai-search.png)
+![AI-3 diary agent](docs/screenshots/ai-agent.png)
 
-## Технології
-- Клієнтська частина: HTML, CSS, JavaScript
-- Серверна частина: Python (Flask)
-- База даних: SQLite
-- AI-сервіс: Мовна модель (LLM API)
+## Features
 
-## Як запустити
-Інструкція із запуску буде додана пізніше.
+- **Diary Management:** Create and view personal diary entries with date, title, content, and short summary.
+- **AI-1 (Topic & Summary):** Automatically generates a concise Ukrainian topic (2–5 words) and summary (up to 2 sentences) with Pydantic JSON schema validation.
+- **AI-2 (Semantic RAG Search):** Indexes diary entries as vector embeddings in PostgreSQL (`pgvector`) and answers natural-language questions grounded in saved entries.
+- **AI-3 (AI Agent):** Executes multi-step user requests such as summarizing a month of entries and saving the resulting summary.
+- **Reliability & Safety:** Configured timeouts, output token limits, request resilience handling, structured call logging, and XML tag isolation (`<user_text>`, `<context>`, `<question>`, `<user_request>`, `<tool_result>`) to defend against prompt injection.
 
-## Запуск AI-функції (AI-1)
-1. Встановіть [Ollama](https://ollama.com) та переконайтеся, що сервіс працює на `http://localhost:11434`.
-2. Завантажте локальну мовну модель:
+## Tech Stack
+
+- **Backend:** Python, Flask, Pydantic
+- **Database & Vector Search:** PostgreSQL with `pgvector` (Docker), `pg8000`
+- **Local LLM:** Ollama (`qwen3:4b-instruct`)
+- **Frontend:** HTML, CSS, JavaScript
+
+## Project Structure
+
+```text
+readers-diary/
+├── Prompts/
+│   └── ai1-system.txt       # System prompt with security rules for AI-1
+├── docs/
+│   ├── screenshots/         # UI and AI feature screenshots
+│   └── portfolio-links.md   # Project, profile, portfolio, and resume links
+├── src/
+│   ├── app.py               # Flask application and routes
+│   ├── ai_service.py        # AI-1 analysis logic and schema validation
+│   ├── vector_store.py      # PostgreSQL/pgvector connection and storage
+│   ├── prompt_data.py       # XML tag wrapper for prompt-injection protection
+│   └── resilience.py        # Timeouts, limits, and AI call logging
+├── config.json              # Ollama endpoint and model configuration
+├── LICENSE                  # MIT License
+└── README.md
+```
+
+## Getting Started
+
+1. **Clone the repository:**
+   ```bash
+   git clone [https://github.com/didukh-arch/readers-diary.git](https://github.com/didukh-arch/readers-diary.git)
+   cd readers-diary
+   ```
+
+2. **Start the PostgreSQL (`pgvector`) container:**
+   Ensure Docker Desktop is running, then start the `ragdb` container (port `5433` mapped to `5432`):
+   ```bash
+   docker start ragdb
+   ```
+
+3. **Start Ollama and make sure the model is available:**
    ```bash
    ollama pull qwen3:4b-instruct
+   ```
 
-## Запуск бази даних векторів (pgvector)
-
-1. Запустіть контейнер PostgreSQL із розширенням `pgvector`:
+4. **Install Python dependencies** (if using a virtual environment, activate it first) **and run the app:**
    ```bash
-   docker run -d --name ragdb -e POSTGRES_PASSWORD=postgres -p 5433:5432 pgvector/pgvector:pg17   
+   python src/app.py
+   ```
+   Open `http://127.0.0.1:5000` in your browser. To index entries for RAG search, visit `http://127.0.0.1:5000/ai/reindex`.
 
-   ## AI-агент щоденника (AI-3)
+## License
 
-Агент планує кроки (до 5 ітерацій) та використовує три внутрішні інструменти:
-- `get_today()` — отримання поточної дати у форматі `yyyy-MM-dd`;
-- `list_entries(from, to)` — пошук і читання записів за вказаний період;
-- `create_entry(date, title, text)` — створення підсумкового запису з валідацією дати та обов'язкових полів (без права видалення записів).
-
-@'
-
-## Надійність і безпека AI
-- **Стійкість (Крок 3):** налаштовано таймаути (90 с на спробу, 4 хв загалом), до 2 повторних спроб, запобіжник (circuit breaker) та повідомлення про помилку 503 без зупинки решти застосунку.
-- **Обмеження витрат (Крок 4):** ліміт відповіді `500` токенів (`num_predict`), ліміт вводу (`4000` символів для AI-1, `1000` для AI-2 і AI-3) та rate limiting `10` запитів/хв (статус `429`).
-- **Логування (Крок 5):** кожен виклик AI записує назву функції, тривалість (`ms`), кількість вхідних і вихідних токенів і статус без паролів і тексту записів.
-- **Захист від prompt injection (Крок 6):** дані користувача й результати інструментів обгортаються XML-тегами (`<user_text>`, `<context>`, `<question>`, `<user_request>`, `<tool_result>`) з видаленням закривальних тегів і блоком правил `SECURITY:` у системних промптах.
-- **Оцінювання (Крок 7):** додано набір `Eval/ai1-cases.json` із 5 випадків (включно з атакою варіанта 9) та маршрут `/ai/eval` у режимі розробки.
-'@ | Add-Content -Path "README.md" -Encoding UTF8
+This project is licensed under the [MIT License](LICENSE).
