@@ -34,11 +34,9 @@ class AiServiceError(Exception):
 
 class EntryAnalysisResult(BaseModel):
     topic: str = Field(
-        default="",
         description="Short main topic of the diary entry in Ukrainian (2-5 words)",
     )
     summary: str = Field(
-        default="",
         description="Concise summary of the diary entry in Ukrainian, maximum 2 sentences",
     )
 
@@ -83,14 +81,13 @@ class AiService:
             )
             in_tok, out_tok = extract_tokens(response)
             duration_ms = int((time.perf_counter() - started) * 1000)
+            print("AI1 RAW:", repr(response.message.content), "MODEL:", self.model, flush=True)  # тимчасово для перевірки
 
             try:
                 result = EntryAnalysisResult.model_validate_json(response.message.content)
             except (ValidationError, ValueError, KeyError, AttributeError) as exc:
                 log_ai_call("ai-1", duration_ms, in_tok, out_tok, "invalid_response")
                 raise AiServiceError("AI повернув некоректну відповідь, спробуйте ще раз.") from exc
-
-            log_ai_call("ai-1", duration_ms, in_tok, out_tok, "ok")
         except AiUnavailableError:
             # Не перетворюємо на AiServiceError (400), щоб app.py повернув HTTP 503
             raise
@@ -99,9 +96,12 @@ class AiService:
         result.summary = result.summary.strip()
 
         if not result.topic or not result.summary:
+            log_ai_call("ai-1", duration_ms, in_tok, out_tok, "empty_result")
             raise AiServiceError(
                 "Недостатньо тексту для визначення теми та підсумку. Допишіть більше деталей."
             )
+
+        log_ai_call("ai-1", duration_ms, in_tok, out_tok, "ok")
 
         sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", result.summary) if s.strip()]
         if len(sentences) > 2:
